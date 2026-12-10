@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
-<meta name="version" content="1.0">
+<meta name="version" content="1.1">
 <meta name="description" content="위에서 본 태양·달·지구에서 달을 끌어 한 줄을 만들고, 지구 위 관측 지점에서 본 태양과 달이 가려지는 모습, 전등과 공 모형을 함께 보는 중학교 과학 가상실험실">
 <meta property="og:title" content="송쌤과학 가상실험실 | 일식과 월식">
 <meta property="og:description" content="달의 그림자가 지구 위 한 점에 닿는 순간, 그곳에서 본 태양은 어떻게 될까요? 달을 끌어 일식과 월식을 만들어 봐요">
@@ -565,7 +565,6 @@ figure.mini{margin:0;position:sticky;top:8px;border:1px solid var(--line-1);bord
 .name-tag{fill:var(--on-stage);font-weight:700;paint-order:stroke;stroke:rgba(4,6,14,.85);stroke-width:3px;stroke-linejoin:round}
 .name-tag.p{fill:var(--on-stage-dim)}
 .name-lead{fill:none;stroke:var(--on-stage-dim);stroke-width:1}
-.copper{fill:var(--copper);mix-blend-mode:multiply}
 .pin-pole{stroke:var(--sight);stroke-width:1.6;fill:none}
 .pin-flag{fill:var(--sight)}
 .sky-day{fill:var(--sky-day)}
@@ -578,10 +577,8 @@ figure.mini{margin:0;position:sticky;top:8px;border:1px solid var(--line-1);bord
 .chromo-fb{fill:none;stroke:#E5484D;stroke-width:2;opacity:.8}
 .cap-t{fill:var(--on-stage);font-weight:600;opacity:.88}
 .badge-g.safe .badge-t{fill:var(--sunray);font-weight:700}
-.v-pen{fill:rgba(4,6,14,.16)}
-.v-umb{fill:var(--umbra-in);fill-opacity:.8}
-.v-edge{fill:none;stroke:rgba(255,236,220,.25);stroke-width:1}
-.v-copper{fill:var(--copper);mix-blend-mode:multiply}
+/* 지구 그림자 속 달(v1.1): 달 그림을 필터로 물들인 층(scenes.js luLayers) — 색 덮개 없음 */
+.lu-art,.lu-pen,.lu-dim{pointer-events:none}
 .ball-shade-room{fill:#05070f}
 
 /* 간이 실험 · 원리 카드 그림 */
@@ -1942,6 +1939,76 @@ const Scenes = (() => {
     [['.45', .85], ['.6', .35], ['1', 0]].forEach(([of, op]) => el('stop', { offset: of, class: 'st-corona', 'stop-opacity': op }, cg));
     return d;
   }
+  /* ── 지구 그림자 속 달(v1.1) — 달 그림 위에 색을 덮지 않고, 그림 자체를 필터로 물들인다 ──
+     본그림자 안: 달 그림의 밝기 L을 대비를 높여 L′ = con·(L − piv) + 0.5로 바꾼 뒤 붉은 구릿빛을 곱한다(바다·고지·충돌구 무늬가 남는다).
+       본그림자 가운데 쪽은 짙은 붉은빛(deep), 본그림자 가장자리 쪽은 조금 밝은 주황빛(rim)이 섞인다(달이 본그림자 가운데에서 떨어진 거리 q에 따라).
+     부분 월식(fx 0): 본그림자 쪽을 거의 보이지 않게 덮고(dim, 가장자리만 희미한 붉은빛), 개기 월식이 되면 fx(0→1, 0.6초)만큼 걷혀 붉은 달이 드러난다.
+     반그림자: 본그림자에 가까울수록 살짝 어둡게(pen). 본그림자 경계는 달 반지름의 SOFT배만큼 안팎으로 흐리게.
+     거리는 모두 달 반지름 단위. 본 창은 본그림자 원의 중심에서 잰 방사형, 우주 창은 그림자 축에서 잰 띠(선형) — 같은 값·같은 규칙. */
+  const LU = { SOFT: 0.1, con: 1.75, piv: 0.6, deep: [0.45, 0.15, 0.095], rim: [0.95, 0.52, 0.32], rimMax: 0.85, dimIn: 0.94, dimEdge: 0.7, penMax: 0.34 };
+  const sm01 = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+  const luD = (d, u) => 1 - sm01((d - (u - LU.SOFT)) / (2 * LU.SOFT));                    // 본그림자 덮임(흐린 경계)
+  const luF = (d, u) => LU.rimMax * sm01((d / u - 0.2) / 0.8);                               // 주황빛 섞는 비율(가운데 0 → 가장자리 rimMax)
+  const luK = (d, u) => luD(d, u) * (LU.dimIn + (LU.dimEdge - LU.dimIn) * sm01((d / u - 0.45) / 0.55));   // 부분 월식 때 덮는 어둠
+  const luP = (d, u, p) => LU.penMax * Math.pow(1 - sm01((d - u) / Math.max(0.01, p - u)), 2);           // 반그림자의 살짝 어두움
+  function luFilters(defs, uid) {
+    const c = LU.con, b = 0.5 - LU.con * LU.piv;
+    const row = t => [.299 * c * t, .587 * c * t, .114 * c * t, 0, b * t].map(v => +v.toFixed(4)).join(' ');
+    for (const [k, t] of [['D', LU.deep], ['R', LU.rim]]) {
+      const f = el('filter', { id: `${uid}-lu${k}`, 'color-interpolation-filters': 'sRGB', x: '-5%', y: '-5%', width: '110%', height: '110%' }, defs);
+      el('feColorMatrix', { type: 'matrix', values: `${row(t[0])} ${row(t[1])} ${row(t[2])} 0 0 0 1 0` }, f);
+    }
+  }
+  /* 달 원반(clip된 g) 안에 층 넷: 반그림자 어둠 → 본그림자 붉은 달(deep) → 주황 가장자리(rim) → 부분 월식 어둠(dim). rc = 마스크 범위.
+     base = 원래 달 그림을 감싼 g — 본그림자 안에서는 (1 − 덮임)으로 걷어 내어, 개기 월식 때 원래 그림이 달 둘레로 밝게 비치지 않게 한다 */
+  function luLayers(g, uid, rc, cx, cy, R) {
+    const id = `${uid}-lu${++UID}`, box = { x: r1(rc.x), y: r1(rc.y), width: r1(rc.w), height: r1(rc.h) };
+    const L = { grads: [] };
+    const grad = k => { const gr = el(L.radial ? 'radialGradient' : 'linearGradient', { id: id + k, gradientUnits: 'userSpaceOnUse' }, g); L.grads.push(gr); return gr; };
+    const mask = (k, gr) => { const m = el('mask', Object.assign({ id: id + 'm' + k, maskUnits: 'userSpaceOnUse', maskContentUnits: 'userSpaceOnUse' }, box), g); el('rect', Object.assign({ fill: `url(#${gr.id})` }, box), m); return m; };
+    /* 필터는 <use>에, 마스크는 감싼 <g>에(use의 x·y가 마스크 좌표에 더해지지 않게) */
+    const moonCopy = (k, gr) => {
+      const w = el('g', { mask: `url(#${mask(k, gr).id})`, class: 'lu-art' }, g);
+      const u = artCircle(w, 'body-moon', cx, cy, R) || el('circle', { cx: r1(cx), cy: r1(cy), r: r1(R), fill: `url(#${uid}-moonG)` }, w);
+      u.setAttribute('filter', `url(#${uid}-lu${k})`);
+      return u;
+    };
+    L.make = (radial, base) => {
+      L.radial = radial; L.base = base;
+      L.gP = grad('P'); L.gD = grad('D'); L.gR = grad('R'); L.gK = grad('K'); L.gB = grad('B'); L.mB = mask('B', L.gB);
+      L.pen = el('rect', Object.assign({ fill: `url(#${L.gP.id})`, class: 'lu-pen' }, box), g);
+      L.deep = moonCopy('D', L.gD);
+      L.rim = moonCopy('R', L.gR);
+      L.dim = el('rect', Object.assign({ fill: `url(#${L.gK.id})`, class: 'lu-dim' }, box), g);
+      return L;
+    };
+    return L;
+  }
+  /* 층 갱신: (x0, y0) = 본그림자 중심(본 창) 또는 그림자 축 위 발(우주 창), nx·ny = 축의 법선(우주 창), unit = 달 반지름(px), u·p = 본·반그림자 반지름(달 반지름 단위) */
+  function luUpdate(L, o) {
+    const { x0, y0, unit, u, p, fx, nx, ny } = o, s = LU.SOFT;
+    const ds = [0, .25 * u, .45 * u, .6 * u, .75 * u, .88 * u, u - s, u - s / 2, u, u + s / 2, u + s, u + .15 * (p - u), u + .35 * (p - u), u + .6 * (p - u), p].sort((a, b) => a - b);
+    const A = {
+      P: d => luP(d, u, p),
+      D: d => luD(d, u),
+      R: d => luD(d, u) * luF(d, u),
+      K: d => luK(d, u) * (1 - fx),
+      B: d => 1 - luD(d, u),
+    };
+    const Rg = p * unit;
+    const stops = (gr, f, white) => {
+      const pts = L.radial ? ds.map(d => [d / p, f(d)]) : [...ds.slice().reverse().map(d => [0.5 - d / (2 * p), f(d)]), ...ds.slice(1).map(d => [0.5 + d / (2 * p), f(d)])];
+      let sts = gr.children;
+      if (sts.length !== pts.length) { gr.innerHTML = ''; pts.forEach(() => el('stop', { 'stop-color': white ? '#fff' : '#04060E' }, gr)); sts = gr.children; }
+      pts.forEach(([of, a], i) => { sts[i].setAttribute('offset', +Math.min(1, Math.max(0, of)).toFixed(4)); sts[i].setAttribute('stop-opacity', +Math.min(1, Math.max(0, a)).toFixed(3)); });
+      if (L.radial) { gr.setAttribute('cx', r1(x0)); gr.setAttribute('cy', r1(y0)); gr.setAttribute('r', r1(Rg)); gr.setAttribute('fx', r1(x0)); gr.setAttribute('fy', r1(y0)); }
+      else { gr.setAttribute('x1', r1(x0 - nx * Rg)); gr.setAttribute('y1', r1(y0 - ny * Rg)); gr.setAttribute('x2', r1(x0 + nx * Rg)); gr.setAttribute('y2', r1(y0 + ny * Rg)); }
+    };
+    stops(L.gP, A.P, false); stops(L.gD, A.D, true); stops(L.gR, A.R, true); stops(L.gK, A.K, false); stops(L.gB, A.B, true);
+    L.dim.toggleAttribute('hidden', fx >= 0.999);
+    if (L.base) L.base.setAttribute('mask', `url(#${L.mB.id})`);
+  }
+  function luOff(L) { if (L && L.base) L.base.removeAttribute('mask'); }
   function sightGrad(defs, id) {
     const g = el('linearGradient', { id, gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0, x2: 1, y2: 0 }, defs);
     el('stop', { offset: 0, class: 'st-sight', 'stop-opacity': 1 }, g); el('stop', { offset: 1, class: 'st-sight', 'stop-opacity': .12 }, g);
@@ -2028,14 +2095,15 @@ const Scenes = (() => {
       /* 달 */
       const Rm = E.moonR * s;
       const gm = el('g', { class: 'moon' }, gg);
-      P.moonArt = artCircle(gm, 'body-moon', 0, 0, Rm);
-      if (!P.moonArt) P.moonArt0 = el('circle', { r: r1(Rm), fill: `url(#${uid}-moonG)` }, gm);
-      P.night = el('path', { class: 'moon-night' }, gm);
+      P.mBase = el('g', {}, gm);
+      P.moonArt = artCircle(P.mBase, 'body-moon', 0, 0, Rm);
+      if (!P.moonArt) P.moonArt0 = el('circle', { r: r1(Rm), fill: `url(#${uid}-moonG)` }, P.mBase);
       const kcid = `${uid}-mk${++UID}`, kcp = el('clipPath', { id: kcid }, gm);
       P.mClip = el('circle', { r: r1(Rm) }, kcp);
-      P.mShade = el('g', { 'clip-path': `url(#${kcid})`, class: 'shadow-g on-moon' }, gm);
-      P.mPen2 = el('path', { class: 'pen' }, P.mShade); P.mUmb2 = el('path', { class: 'umb' }, P.mShade);
-      P.copper = el('circle', { r: r1(Rm), class: 'copper', opacity: 0 }, P.mShade);
+      /* 지구 그림자 속 달(v1.1): 그림 자체를 물들인다(luLayers) — 그 위에 밤 반쪽 */
+      P.mShade = el('g', { 'clip-path': `url(#${kcid})`, class: 'on-moon' }, gm);
+      P.lu = luLayers(P.mShade, uid, rc, 0, 0, Rm).make(false, P.mBase);
+      P.night = el('path', { class: 'moon-night' }, gm);
       P.ring = el('circle', { r: r1(Rm + 7), class: 'sight-ring' }, gm);
       P.pin = el('g', { class: 'pin' }, gg);
       sunRays(gg, rc.x + rc.w, rc.y + rc.h / 2, Math.min(rc.h * .78, 420), Math.max(30, 56 * G.fs), narrowW ? '햇빛' : '햇빛(태양은 오른쪽 멀리)', 13 * G.fs);
@@ -2109,7 +2177,12 @@ const Scenes = (() => {
       P.mClip.setAttribute('cx', r1(m.x)); P.mClip.setAttribute('cy', r1(m.y));
       const inSh = st.mis.kind !== 'none';
       P.mShade.toggleAttribute('hidden', !inSh);
-      if (inSh) { P.mPen2.setAttribute('d', pathOf(shE.penumbra)); P.mUmb2.setAttribute('d', pathOf(shE.umbra)); P.copper.setAttribute('cx', r1(m.x)); P.copper.setAttribute('cy', r1(m.y)); P.copper.setAttribute('opacity', r1((opt2.fx || 0) * 0.85 * 100) / 100); }
+      if (!inSh) luOff(P.lu);
+      if (inSh) {
+        [P.lu.deep, P.lu.rim].forEach(u => { if (u.tagName === 'use') moveArtCircle(u, 'body-moon', m.x, m.y, Rm); else { u.setAttribute('cx', r1(m.x)); u.setAttribute('cy', r1(m.y)); } });
+        const ax = shE.axis, mi = st.mis, foot = T({ x: ax.o.x + ax.u.x * mi.a, y: ax.o.y + ax.u.y * mi.a });
+        luUpdate(P.lu, { x0: foot.x, y0: foot.y, nx: ax.n.x, ny: ax.n.y, unit: Rm, u: mi.ruR, p: mi.rpR, fx: opt2.fx || 0 });
+      }
       /* 관측 지점 핀 + 시선 */
       const Ec = G.Ec, pin = st.pin, pp = Orbit.pos(Ec.x, Ec.y, G.Re, pin), pt = Orbit.pos(Ec.x, Ec.y, G.Re + 15, pin);
       P.pin.innerHTML = '';
@@ -2253,14 +2326,13 @@ const Scenes = (() => {
       P.starsG = el('g', {}, gg); stars(P.starsG, rc, 71 + Math.round(rc.h), Math.round(rc.w * rc.h / 6000));
       P.day = el('rect', { x: rc.x, y: rc.y, width: rc.w, height: rc.h, class: 'sky-day', opacity: 0 }, gg);
       P.disc = el('g', {}, gg);
-      if (!artCircle(P.disc, 'body-moon', cx, cy, R)) el('circle', { cx: r1(cx), cy: r1(cy), r: r1(R), fill: `url(#${uid}-moonG)` }, P.disc);
-      P.dark = el('path', { class: 'moon-dark', 'fill-rule': 'evenodd', transform: `translate(${r1(cx)} ${r1(cy)})` }, P.disc);
+      P.base = el('g', {}, P.disc);
+      if (!artCircle(P.base, 'body-moon', cx, cy, R)) el('circle', { cx: r1(cx), cy: r1(cy), r: r1(R), fill: `url(#${uid}-moonG)` }, P.base);
       const kid = `${uid}-mc${++UID}`, kcp = el('clipPath', { id: kid }, gg); el('circle', { cx: r1(cx), cy: r1(cy), r: r1(R) }, kcp);
+      /* 지구 그림자 속 달(v1.1): 덮지 않고 그림 자체를 물들인다(luLayers, 본그림자 원의 중심에서 잰 방사형) */
       P.sh = el('g', { 'clip-path': `url(#${kid})` }, P.disc);
-      P.pen = el('circle', { cy: r1(cy), r: 1, class: 'v-pen' }, P.sh);
-      P.umb = el('circle', { cy: r1(cy), r: 1, class: 'v-umb' }, P.sh);
-      P.copper = el('circle', { cx: r1(cx), cy: r1(cy), r: r1(R), class: 'v-copper', opacity: 0 }, P.sh);
-      P.edge = el('circle', { cy: r1(cy), r: 1, class: 'v-edge' }, P.sh);
+      P.lu = luLayers(P.sh, uid, rc, cx, cy, R).make(true, P.base);
+      P.dark = el('path', { class: 'moon-dark', 'fill-rule': 'evenodd', transform: `translate(${r1(cx)} ${r1(cy)})` }, P.disc);
       if (o.sight !== false) { el('rect', { x: rc.x, y: rc.y, width: rc.w, height: 3, class: 'sight-top' }, g); el('path', { d: `M${r1(cx)} ${r1(rc.y + 3)}v8`, class: 'sight-tick' }, g); }
       P.kind = txt(g, tx, ty, '', 'name-t', { 'font-size': 22 * fs, 'text-anchor': anchor });
       P.note = txt(g, tx, ty + 24 * fs, '', 'sub-t', { 'font-size': 14 * fs, 'text-anchor': anchor });
@@ -2283,14 +2355,8 @@ const Scenes = (() => {
       P.dark.setAttribute('d', Orbit.phase(st.deg).k > 0.9995 ? '' : Orbit.darkPath(R, st.deg));
       const has = m.kind !== 'none' && m.edgeDx != null;
       P.sh.toggleAttribute('hidden', !has);
-      if (has) {
-        const ux = cx + m.edgeDx * R;
-        [P.pen, P.umb, P.edge].forEach(n => n.setAttribute('cx', r1(ux)));
-        P.pen.setAttribute('r', r1(m.rpR * R)); P.umb.setAttribute('r', r1(m.ruR * R)); P.edge.setAttribute('r', r1(m.ruR * R));
-        P.umb.toggleAttribute('hidden', m.kind === 'penumbral');
-        P.edge.toggleAttribute('hidden', m.kind !== 'partial');
-        P.copper.setAttribute('opacity', r1(fx * 100) / 100);
-      }
+      if (!has) luOff(P.lu);
+      if (has) luUpdate(P.lu, { x0: cx + m.edgeDx * R, y0: G.cy, unit: R, u: m.ruR, p: m.rpR, fx });
       const pc = Math.round(m.frac * 100);
       P.kind.textContent = m.kind === 'total' ? '개기 월식' : m.kind === 'partial' ? '부분 월식' : m.kind === 'penumbral' ? '반그림자 안' : '가려지지 않음';
       P.note.textContent = m.kind === 'total' ? '달이 붉게 보인다' : m.kind === 'partial' ? `달의 ${m.edgeDx < 0 ? '왼쪽' : '오른쪽'}이 ${pc < 1 ? 1 : pc > 99 ? 99 : pc} % 가려졌다` : m.kind === 'penumbral' ? '달의 밝기가 거의 그대로다' : Orbit.phase(st.deg).label;
@@ -2306,6 +2372,7 @@ const Scenes = (() => {
     const uid = 'ec' + (++UID);
     const svg = mkSvg(host, 'sc-eclipse');
     const defs = defsFor(svg, uid);
+    luFilters(defs, uid);
     const gA = el('g', {}, svg), gB = el('g', {}, svg), gL = el('g', { class: 'link-g' }, svg), gH = el('g', {}, svg);
     let kind = o.kind || 'solar';
     const DEF = { solar: { deg: 35, pin: 0 }, lunar: { deg: 150, pin: 180 } };
@@ -3034,7 +3101,7 @@ const HELP = {
 };
 
 /* ───────── 일식과 월식 — 일식 · 월식 · 모형 실험 · 탐구 질문 ───────── */
-const APP_VERSION = '1.0', APP_DATE = '2026-12-10';
+const APP_VERSION = '1.1', APP_DATE = '2026-12-10';
 const { $, $$, icon, toast, announce, store } = SS;
 const NARROW = matchMedia('(max-width:860px)');
 const narrow = () => NARROW.matches;
